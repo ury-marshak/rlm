@@ -28,8 +28,40 @@ def run_code(code: str, connection_file: str = "/tmp/conn.json"):
     finally:
         client.stop_channels()
 
+def print_help():
+    help_text = """Usage: run_code.py [OPTION] [CODE]
+
+Execute Python code on a running Jupyter kernel.
+
+Options:
+  -c CODE    Execute CODE passed as argument
+  -i         Read code from standard input (can be multiline)
+  -h, --help Show this help message
+
+Examples:
+  run_code.py -c "print('hello')"
+  echo "print('hello')" | run_code.py -i
+  run_code.py -i < script.py
+"""
+    print(help_text)
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: run_code.py <code>", file=sys.stderr)
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+        print_help()
+        sys.exit(0 if len(sys.argv) >= 2 else 1)
+
+    if sys.argv[1] == "-c":
+        if len(sys.argv) < 3:
+            print("Error: -c requires code argument", file=sys.stderr)
+            sys.exit(1)
+        run_code(" ".join(sys.argv[2:]))
+    elif sys.argv[1] == "-i":
+        code = sys.stdin.read()
+        if not code.strip():
+            print("Error: No code provided on stdin", file=sys.stderr)
+            sys.exit(1)
+        run_code(code)
+    else:
+        print(f"Error: Unknown option '{sys.argv[1]}'", file=sys.stderr)
+        print_help()
         sys.exit(1)
-    run_code(" ".join(sys.argv[1:]))
