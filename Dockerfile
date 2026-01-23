@@ -22,4 +22,7 @@ COPY run_code.py /app/run_code.py
 # Ensure the local bin is in the PATH
 ENV PATH=/root/.local/bin:$PATH
 
+# Create the workspace directory
+RUN mkdir -p /workspace
+
 CMD ["python3", "-m", "ipykernel_launcher", "--ip=0.0.0.0", "--f=/tmp/conn.json"]
