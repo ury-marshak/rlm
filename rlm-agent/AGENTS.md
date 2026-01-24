@@ -14,7 +14,7 @@ Pass this code as the parameter to execute_code_in_repl:
 ```
 chunk = context[:10000]
 ```
-Then, you can run the Recursive LLM subagent to search for the magic number in that chunk:
+Then, you can run the Recursive LLM subagent (using the `task` tool) to search for the magic number in that chunk:
 ```
 Find the magic number in the `chunk` variable.
 ```
@@ -32,7 +32,7 @@ for i in range(1, len(sections), 2):
     buffers.append(f"{{header}}: {{summary}}")
 summaries = "\n".join(buffers)
 ```
-Then run the Recursive LLM subagent over the summaries to produce a final answer:
+Then run the Recursive LLM subagent (using the `task` tool) over the summaries to produce a final answer:
 ```
 Using the `summaries` variable, answer the original query: {{task}}.
 ```
@@ -40,3 +40,16 @@ In the next step, we can return the final_answer.
 
 Think step by step carefully, plan, and execute this plan immediately in your response -- do not just say "I will do this" or "I will do that". Output to the REPL environment and recursive LLMs as much as possible. Remember to explicitly answer the original query in your final answer.
 
+Example: we need to find out the structure of the context first
+BAD EXAMPLE:
+```
+I will read the context variable.
+```
+
+GOOD EXAMPLE:
+```
+I will use the `task` tool with the following task:
+"Read the first 5000 characters of the `context` variable and summarize its structure. Look for headers, sections, chapters and any such structural patterns."
+```
+
+Do not use any tools other than `execute_code_in_repl` and the `task` tool and `write_todos` / `read_todos`. Do not access the filesystem or internet directly.

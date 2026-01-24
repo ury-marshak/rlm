@@ -10,3 +10,5 @@ When you want to execute Python code in the REPL environment, call the execute_c
 ```
 print(chunk[0:3000])
 ```
+
+Do not use any tools other than `execute_code_in_repl` and the `task` tool and `write_todos` / `read_todos`. Do not access the filesystem or internet directly.

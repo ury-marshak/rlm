@@ -28,7 +28,7 @@ from typing import Literal
 
 import yaml
 
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, SystemMessage
 from langchain_core.tools import tool
 from rich.console import Console
 from rich.live import Live
@@ -258,12 +258,12 @@ def create_main_agent(context_file: str, task: str):
     model = create_model()
     shell_env = os.environ.copy()
     agent_middleware = []
-    agent_middleware.append(
-        ShellMiddleware(
-            workspace_root=str(Path.cwd()),
-            env=shell_env,
-        )
-    )
+    # agent_middleware.append(
+    #     ShellMiddleware(
+    #         workspace_root=str(Path.cwd()),
+    #         env=shell_env,
+    #     )
+    # )
     # agent_middleware.append(
     #     SkillsMiddleware(
     #         backend=FilesystemBackend(),
@@ -273,7 +273,6 @@ def create_main_agent(context_file: str, task: str):
     with open(WORKING_DIR / "rlm-agent" / "AGENTS.md", 'r') as f:
         system_prompt = f.read()
 
-
     ## Start the REPL and load context file
     repl_start_msg = start_repl(context_file)
     console.print(Panel(Text(repl_start_msg), title="REPL Initialization", border_style="magenta"))
@@ -281,7 +280,7 @@ def create_main_agent(context_file: str, task: str):
     ## Create the main agent
     return create_deep_agent(
         model=model,
-        system_prompt=system_prompt,
+        system_prompt=SystemMessage(system_prompt),
         middleware=agent_middleware,
         #memory=["./rlm-agent/AGENTS.md"],           # Loaded by MemoryMiddleware
         #skills=["./rlm-agent/skills/"],             # Loaded by SkillsMiddleware
@@ -325,11 +324,11 @@ class AgentDisplay:
 
                     if name == "task":
                         desc = args.get("description", "researching...")
-                        console.print(f"  [bold magenta]>> Researching:[/] {desc[:60]}...")
-                        self.update_status(f"Researching: {desc[:40]}...")
-                    elif name in ("generate_cover", "generate_social_image"):
-                        console.print(f"  [bold cyan]>> Generating image...[/]")
-                        self.update_status("Generating image...")
+                        console.print(f"  [bold magenta]>> Task:[/] {desc[:60]}...")
+                        self.update_status(f"Task: {desc[:400]}...")
+                    # elif name in ("generate_cover", "generate_social_image"):
+                    #     console.print(f"  [bold cyan]>> Generating image...[/]")
+                    #     self.update_status("Generating image...")
                     elif name == "write_file":
                         path = args.get("file_path", "file")
                         console.print(f"  [bold yellow]>> Writing:[/] {path}")
@@ -337,6 +336,9 @@ class AgentDisplay:
                         query = args.get("query", "")
                         console.print(f"  [bold blue]>> Searching:[/] {query[:50]}...")
                         self.update_status(f"Searching: {query[:30]}...")
+                    else:
+                        console.print(f"  [bold]>> Calling tool:[/] {name}")
+                        self.update_status(f"Calling tool: {name}...")
 
         elif isinstance(msg, ToolMessage):
             name = getattr(msg, "name", "")
@@ -352,6 +354,9 @@ class AgentDisplay:
             elif name == "web_search":
                 if "error" not in msg.content.lower():
                     console.print(f"  [green]✓ Found results[/]")
+            else:
+                console.print(f"  [green]✓ Tool {name} completed[/]")
+                console.print(f"    [dim]{msg.content}[/]")
 
 
 async def main():
