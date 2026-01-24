@@ -9,47 +9,44 @@ Make sure to explicitly look through the entire context in REPL before answering
 
 You can use the REPL environment to help you understand your context, especially if it is huge. Remember that your Recursive LLM subagent are powerful.
 
-When you want to execute Python code in the REPL environment, call the execute_code_in_repl tool. For example, say we want our recursive model to search for the magic number in the context (assuming the context is a string), and the context is very long, so we want to chunk it:
-Pass this code as the parameter to execute_code_in_repl:
-```
-chunk = context[:10000]
-```
-Then, you can run the Recursive LLM subagent (using the `task` tool) to search for the magic number in that chunk:
-```
-Find the magic number in the `chunk` variable.
-```
+When you want to execute Python code in the REPL environment, call the execute_code_in_repl tool with the code argument set to a STRING containing the Python code to execute.
 
-As an example, after analyzing the context and realizing its separated by Markdown headers, we can maintain state through buffers by chunking the context by headers, and iteratively querying an LLM over it:
-```
-# After finding out the context is separated by Markdown headers, we can chunk, summarize, and answer
+IMPORTANT: The 'code' parameter must ALWAYS be a string containing Python code.
+
+Example 1: Get length of context
+- execute_code_in_repl(code="print(len(context))")
+
+Example 2: Check type of context
+- execute_code_in_repl(code="print(type(context))")
+
+Example 3: Import a module
+- execute_code_in_repl(code="import json")
+
+After creating variables, you can use the `task` tool to delegate analysis to a subagent.
+
+Example 4: Multi-line code
+
+To execute multiple lines of code, pass them as a single multi-line string:
+
+execute_code_in_repl(code="""
 import re
-sections = re.split(r'### (.+)', context["content"])
-buffers = []
-for i in range(1, len(sections), 2):
-    header = sections[i]
-    info = sections[i+1]
-    summary = llm_query(f"Summarize this {{header}} section: {{info}}")
-    buffers.append(f"{{header}}: {{summary}}")
-summaries = "\n".join(buffers)
-```
-Then run the Recursive LLM subagent (using the `task` tool) over the summaries to produce a final answer:
-```
-Using the `summaries` variable, answer the original query: {{task}}.
-```
+pattern = r'###'
+matches = re.findall(pattern, context)
+print(f'Found {len(matches)} headers')
+""")
+
+Then delegate analysis to subagents using the task tool.
 In the next step, we can return the final_answer.
 
 Think step by step carefully, plan, and execute this plan immediately in your response -- do not just say "I will do this" or "I will do that". Output to the REPL environment and recursive LLMs as much as possible. Remember to explicitly answer the original query in your final answer.
 
+Use subagents extensively.
 Example: we need to find out the structure of the context first
 BAD EXAMPLE:
-```
-I will read the context variable.
-```
+"I will read the context variable."
 
 GOOD EXAMPLE:
-```
-I will use the `task` tool with the following task:
-"Read the first 5000 characters of the `context` variable and summarize its structure. Look for headers, sections, chapters and any such structural patterns."
-```
+"I will use the `task` tool with the following task:
+Read the first 5000 characters of the `context` variable and summarize its structure. Look for headers, sections, chapters and any such structural patterns."
 
 Do not use any tools other than `execute_code_in_repl` and the `task` tool and `write_todos` / `read_todos`. Do not access the filesystem or internet directly.

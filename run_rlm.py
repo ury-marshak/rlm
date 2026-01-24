@@ -6,17 +6,10 @@ import subprocess
 import tempfile
 
 """
-Content Builder Agent
-
-A content writer agent configured entirely through files on disk:
-- AGENTS.md defines brand voice and style guide
-- skills/ provides specialized workflows (blog posts, social media)
-- skills/*/scripts/ provides tools bundled with each skill
-- subagents handle research and other delegated tasks
+Run the Recursive LLM (RLM) agent with context and query.
 
 Usage:
-    uv run python content_writer.py "Write a blog post about AI agents"
-    uv run python content_writer.py "Create a LinkedIn post about prompt engineering"
+    uv run rlm.py -c <context-file> -q "<task description>"
 """
 
 import argparse
@@ -27,9 +20,10 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
+from pydantic import BaseModel, Field, field_validator
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, SystemMessage
-from langchain_core.tools import tool
+from langchain_core.tools import tool, StructuredTool
 from rich.console import Console
 from rich.live import Live
 from rich.markdown import Markdown
@@ -41,7 +35,14 @@ from deepagents import create_deep_agent
 from deepagents.backends import FilesystemBackend
 
 from deepagents_cli.shell import ShellMiddleware
+from deepagents.middleware.subagents import CompiledSubAgent, SubAgent, SubAgentMiddleware
+from deepagents.middleware.summarization import SummarizationMiddleware
+from deepagents.middleware.patch_tool_calls import PatchToolCallsMiddleware
+from deepagents.middleware.filesystem import FilesystemMiddleware
+from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
+
 from deepagents_cli.config import console, COLORS, SessionState, create_model
+from langchain.agents import create_agent
 
 WORKING_DIR = Path(__file__).parent
 console = Console()
@@ -170,14 +171,28 @@ print(f'Context loaded: {{len(context)}} characters')"""
     except Exception as e:
         return f"Error: {e}"
 
-@tool
-def execute_code_in_repl(code: str) -> str:
+class ExecuteCodeInput(BaseModel):
+    """Input for execute_code_in_repl."""
+    code: str = Field(description="Python code to execute as a string")
+
+    @field_validator('code', mode='before')
+    @classmethod
+    def coerce_code_to_string(cls, v):
+        """WORKAROUND: DeepInfra's Qwen models incorrectly pass arrays.
+
+        Join array elements into a single string if needed.
+        """
+        if isinstance(v, list):
+            return '\n'.join(str(item) for item in v)
+        return v
+
+def _execute_code_in_repl(code: str) -> str:
     """Execute Python code in the running REPL session.
 
     Args:
-        code: Python code to execute.
+        code: Python code string to execute
     Returns:
-        Output from the execution.
+        Output from execution
     """
     console.print(f"[dim]Execute code in REPL: {code}[/]")
     try:
@@ -185,11 +200,18 @@ def execute_code_in_repl(code: str) -> str:
         if not exec_result["success"]:
             return f"Failed to execute code in REPL: {exec_result.get('error') or exec_result.get('stderr')}"
         console.print(f"[dim]REPL output: {exec_result['stdout']}[/]")
-        return exec_result["stdout"][:10000]  # Limit output length
+        return exec_result["stdout"][:5000]  # Limit output length
 
     except Exception as e:
         #return f"Error: {e}"
         raise e
+
+execute_code_in_repl = StructuredTool(
+    name="execute_code_in_repl",
+    description="Execute Python code. Pass code as a string.",
+    func=_execute_code_in_repl,
+    args_schema=ExecuteCodeInput,
+)
 
 def stop_repl():
     """Stop the running REPL session."""
@@ -236,11 +258,11 @@ def load_subagents(config_path: Path) -> list:
     return subagents
 
 def create_rlm_subagent():
-    with open(WORKING_DIR / "rlm-subagent" / "AGENTS.md", 'r') as f:
+    with open(WORKING_DIR / "RLM-SUBAGENT.md", 'r') as f:
         subagent_prompt = f.read()
 
     subagent = {
-        "name": "Recursive LLM subagent",
+        "name": "Recursive-LLM-subagent",
         "description": """
 Recursive LLM subagent to be called by the main agent.
 """,
@@ -248,6 +270,7 @@ Recursive LLM subagent to be called by the main agent.
         "tools": [
             execute_code_in_repl,
         ],
+        "debug": True,
     }
     return subagent
 
@@ -270,25 +293,81 @@ def create_main_agent(context_file: str, task: str):
     #         sources=sources,
     #     )
     # )
-    with open(WORKING_DIR / "rlm-agent" / "AGENTS.md", 'r') as f:
+    with open(WORKING_DIR / "RLM-AGENT.md", 'r') as f:
         system_prompt = f.read()
 
     ## Start the REPL and load context file
     repl_start_msg = start_repl(context_file)
     console.print(Panel(Text(repl_start_msg), title="REPL Initialization", border_style="magenta"))
 
-    ## Create the main agent
-    return create_deep_agent(
-        model=model,
-        system_prompt=SystemMessage(system_prompt),
-        middleware=agent_middleware,
-        #memory=["./rlm-agent/AGENTS.md"],           # Loaded by MemoryMiddleware
-        #skills=["./rlm-agent/skills/"],             # Loaded by SkillsMiddleware
-        tools=[execute_code_in_repl],  # REPL code execution
-        #subagents=load_subagents(WORKING_DIR / "subagents.yaml"),  # Custom helper
-        subagents=[create_rlm_subagent()],
-        backend=FilesystemBackend(root_dir=WORKING_DIR),
+    tools = [execute_code_in_repl]
+    subagents = [create_rlm_subagent()]
+    subagent_middleware = []
+    subagent_middleware.extend(
+        [
+            # FilesystemMiddleware(backend=backend),
+            # SummarizationMiddleware(
+            #     model=model,
+            #     backend=backend,
+            #     trigger=trigger,
+            #     keep=keep,
+            #     trim_tokens_to_summarize=None,
+            #     truncate_args_settings=truncate_args_settings,
+            # ),
+            AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore"),
+            PatchToolCallsMiddleware(),
+        ]
     )
+
+    ## Create the main agent
+    # return create_deep_agent(
+    #     model=model,
+    #     system_prompt=SystemMessage(system_prompt),
+    #     middleware=agent_middleware,
+    #     #memory=["./rlm-agent/AGENTS.md"],           # Loaded by MemoryMiddleware
+    #     #skills=["./rlm-agent/skills/"],             # Loaded by SkillsMiddleware
+    #     tools=tools,
+    #     #subagents=load_subagents(WORKING_DIR / "subagents.yaml"),  # Custom helper
+    #     subagents=subagents,
+    #     backend=FilesystemBackend(root_dir=WORKING_DIR),
+    # )
+    debug = True
+    agent_middleware.extend(
+        [
+            # FilesystemMiddleware(backend=backend),
+            SubAgentMiddleware(
+                default_model=model,
+                default_tools=tools,
+                subagents=subagents if subagents is not None else [],
+                default_middleware=subagent_middleware,
+                #default_interrupt_on=interrupt_on,
+                general_purpose_agent=True,
+            ),
+            # SummarizationMiddleware(
+            #     model=model,
+            #     backend=backend,
+            #     trigger=trigger,
+            #     keep=keep,
+            #     trim_tokens_to_summarize=None,
+            #     truncate_args_settings=truncate_args_settings,
+            # ),
+            AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore"),
+            PatchToolCallsMiddleware(),
+        ]
+    )
+    return create_agent(
+        model=model,
+        system_prompt=system_prompt,
+        tools=tools,
+        middleware=agent_middleware,
+        #response_format=response_format,
+        #context_schema=context_schema,
+        #checkpointer=checkpointer,
+        #store=store,
+        debug=debug,
+        #name=name,
+        #cache=cache,
+    ).with_config({"recursion_limit": 1000})
 
 
 class AgentDisplay:

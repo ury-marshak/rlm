@@ -16,5 +16,5 @@ dependencies = [
 [dependency-groups]
 dev = []
 
-[tool.uv.sources]
-deepagents-cli = { path = "../../sources/deepagents/libs/deepagents-cli" }
+#[tool.uv.sources]
+#deepagents-cli = { path = "../../sources/deepagents/libs/deepagents-cli" }
